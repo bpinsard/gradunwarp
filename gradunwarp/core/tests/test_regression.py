@@ -55,3 +55,28 @@ def test_unwarper_4d_matches_3d(tmp_path, monkeypatch):
         assert out4d.shape == vol.shape
         for t in range(vol.shape[-1]):
             assert_array_almost_equal(out4d[..., t], run(vol[..., t], **kw), decimal=6)
+
+
+def test_warp_jacobian_inverted_once(tmp_path, monkeypatch):
+    """With warp=True the Jacobian multiplier is inverted for every slice."""
+    import nibabel as nib
+    from gradunwarp.core import unwarp_resample
+    from gradunwarp.core.unwarp_resample import Unwarper
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(unwarp_resample, 'eval_siemens_jacobian_mult',
+                        lambda F, d: np.full(F.x.shape, 2., dtype=np.float32))
+    c = coeffs.get_coefficients('siemens', os.path.join(DATA_DIR, 'gradunwarp_coeffs.grad'))
+    aff = np.diag([-4., 4., 4., 1.])
+    aff[:3, 3] = [20, -20, -20]
+    vol = np.ones((6, 6, 5), np.float32)
+    nib.save(nib.Nifti1Image(vol, aff), 'in.nii.gz')
+    for warp, expected in ((False, 2.), (True, .5)):
+        u = Unwarper(vol, aff, 'siemens', c, 'in.nii.gz')
+        u.numpoints = 10
+        u.warp = warp
+        u.run()
+        assert_array_almost_equal(u.vjacout, np.full(vol.shape, expected))
+        # interior voxels only: edges may be sampled from outside the image
+        inner = (slice(1, -1),) * 3
+        assert_array_almost_equal(u.out[inner], np.full(vol[inner].shape, expected))
