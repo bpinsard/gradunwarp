@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.13-slim
 
 LABEL org.opencontainers.image.source="https://github.com/nipreps/gradunwarp" \
       org.opencontainers.image.description="gradunwarp BIDS app" \

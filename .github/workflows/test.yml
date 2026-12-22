@@ -136,7 +136,7 @@ jobs:
           print(VERSION)
 
       - name: Install pytest
-        run: pip install pytest
+        run: pip install pytest pybids
       - name: Run tests
         run: pytest -v --pyargs gradunwarp
 

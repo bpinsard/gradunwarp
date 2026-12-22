@@ -170,13 +170,21 @@ class Unwarper(object):
                 vjacdet_lps = 1
             else:
                 vjacdet_lps = eval_siemens_jacobian_mult(dv, grid_spacing)
+            # if polarity is negative, the jacobian is also inversed
+            # (once, not for every slice)
+            if self.polarity == -1:
+                vjacdet_lps = 1. / vjacdet_lps
 
         # essentially pre-allocating everything
-        out = np.empty((nr, nc, ns), dtype=np.float32)
+        # trailing (e.g. time) dimensions share the same geometry, hence the
+        # same sampling coordinates and Jacobian: those are computed once per
+        # slice and only the interpolation is repeated for every volume
+        vol4 = self.vol.reshape((nr, nc, ns, -1))
+        nvols = vol4.shape[-1]
+        out = np.empty((nr, nc, ns, nvols), dtype=np.float32)
         fullWarp = np.empty((nr, nc, ns, 3), dtype=np.float32)
 
         vjacout = np.empty((nr, nc, ns), dtype=np.float32)
-        im2 = np.empty((nr, nc), dtype=np.float32)
         dvx = np.empty((nr, nc), dtype=np.float32)
         dvy = np.empty((nr, nc), dtype=np.float32)
         dvz = np.empty((nr, nc), dtype=np.float32)
@@ -241,23 +249,9 @@ class Unwarper(object):
             vfsl = utils.transform_coordinates(vrcsw, m_vox2fsl)
 
 
-            #im_ = utils.interp3(self.vol, vrcsw.x, vrcsw.y, vrcsw.z)
-            ndimage.map_coordinates(self.vol,
-                                    vrcsw,
-                                    output=im_,
-                                    order=self.order)
-            # find NaN voxels, and set them to 0
-            np.nan_to_num(im_, copy=False)
-            im_[np.isinf(im_)] = 0
-            im2[vr, vc] = im_
-
-            # Multiply the intensity with the Jacobian det, if needed
+            # Jacobian multiplier of this slice, if needed
             if not self.nojac:
                 jim2.fill(0.)
-                # if polarity is negative, the jacobian is also inversed
-                if self.polarity == -1:
-                    vjacdet_lps = 1. / vjacdet_lps
-
                 ndimage.map_coordinates(vjacdet_lps,
                                         vrcsg,
                                         output=vjacdet_lpsw,
@@ -265,15 +259,25 @@ class Unwarper(object):
                 np.nan_to_num(vjacdet_lpsw, copy=False)
                 vjacdet_lpsw[np.isinf(vjacdet_lpsw)] = 0
                 jim2[vr, vc] = vjacdet_lpsw
-                im2 = im2 * jim2
                 vjacout[..., s] = jim2
+
+            for t in range(nvols):
+                ndimage.map_coordinates(vol4[..., t],
+                                        vrcsw,
+                                        output=im_,
+                                        order=self.order)
+                # find NaN voxels, and set them to 0
+                np.nan_to_num(im_, copy=False)
+                im_[np.isinf(im_)] = 0
+                # Multiply the intensity with the Jacobian det, if needed
+                out[..., s, t] = im_ if self.nojac else im_ * jim2
 
             fullWarp[...,s,0]=vfsl.x
             fullWarp[...,s,1]=vfsl.y
             fullWarp[...,s,2]=vfsl.z
-            out[..., s] = im2
 
         print()
+        out = out.reshape(self.vol.shape)
 
         img=nib.Nifti1Image(fullWarp, self.m_rcs2ras)
         nib.save(img,"fullWarp_abs.nii.gz")

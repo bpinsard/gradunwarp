@@ -135,6 +135,31 @@ These two options are mutually exclusive.
 
     --help : display help
 
+## BIDS app
+
+`gradunwarp-bids` applies gradient unwarping to the images of a BIDS dataset
+(requires [PyBIDS](https://bids-standard.github.io/pybids/):
+`pip install ".[bids]"`). By default it selects the NIfTI images with the
+`rec-ND` entity (no on-scanner distortion correction) and writes the unwarped
+image next to each input, with `rec-ND` replaced by `rec-gradunwarp`.
+The JSON sidecar (with an added `GradientUnwarp` provenance field) and
+`.bval`/`.bvec` files are copied alongside.
+
+    gradunwarp-bids /data/bids -g coeff_AS05.grad
+    gradunwarp-bids /data/bids -g coeff_AS05.grad -q suffix=T1w,T2w -q subject=01 --dry-run
+
+`-q/--query ENTITY=VALUE[,VALUE]` (repeatable) replaces the default
+`reconstruction=ND` query; `none`/`any` match the absence/presence of an
+entity. The vendor is read from each sidecar's `Manufacturer` (or `--vendor`).
+Existing outputs are skipped unless `--overwrite` is given. 3D and 4D images are
+processed (for 4D series the correction field is computed once and
+applied to every volume). For DWI, the `.bval`/`.bvec` files are copied
+unchanged so the output stays BIDS-valid, and a warning is emitted: gradient
+non-linearity also changes the effective b-values and gradient directions
+locally, which this tool does not correct (QSIPrep's `--gradient-file`
+does). The other options
+(`--nojacobian`, `--fovmin`, ...) match `gradient_unwarp.py`.
+
 ## Memory Considerations
 
 gradunwarp tends to use quite a bit of memory because of the intense
